@@ -1,0 +1,230 @@
+# The alerts from the project proposal. Each rule has one query (A) and one limit (C).
+# "noDataState: OK": without traffic there is no error rate, and that is fine.
+# A dead backend is caught by the first rule, which always has data.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: snapplan
+    folder: SnapPlan
+    interval: 10s
+    rules:
+      # Three checks, 30 seconds apart: one lost request must not wake anybody.
+      - uid: backend-down
+        title: Backend health
+        condition: C
+        for: 1m
+        noDataState: Alerting
+        execErrState: Error
+        labels: { severity: ALERT, component: Backend, since: "true" }
+        annotations:
+          summary: SnapPlan backend is DOWN
+          value: /health does not answer
+          threshold: 3 failed checks in a row, 30 s apart
+          action: Run "docker-compose ps" and "docker-compose logs backend", then "docker-compose restart backend".
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: 'min(probe_success{job="health"})' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: lt, params: [1] } }] }
+
+      # Above 5% it is no longer a single unlucky request.
+      - uid: api-errors
+        title: API error rate
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: ALERT, component: API }
+        annotations:
+          summary: 'API error rate is {{ printf "%.0f" $values.A.Value }}% in the last 5 minutes'
+          value: '{{ printf "%.1f" $values.A.Value }}%'
+          threshold: 5%
+          action: Run "docker-compose logs backend" and look for ERROR lines. If the database is down, start with that.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: '100 * sum(rate(snapplan_http_requests_total{status=~"5.."}[5m])) / sum(rate(snapplan_http_requests_total[5m]))' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [5] } }] }
+
+      # People start to think the app is broken after about three seconds.
+      - uid: api-slow
+        title: Response time
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: WARNING, component: API }
+        annotations:
+          summary: 'API is slow (avg {{ printf "%.1f" $values.A.Value }} s)'
+          value: '{{ printf "%.1f" $values.A.Value }} s'
+          threshold: 3 s on average over 5 minutes
+          action: Find the slow route on the Grafana dashboard, then check the AI response time and "docker stats".
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: 'sum(rate(snapplan_http_request_seconds_sum[5m])) / sum(rate(snapplan_http_request_seconds_count[5m]))' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [3] } }] }
+
+      # OCR still reads the screenshots, but less accurately, so a warning is enough.
+      - uid: ai-failing
+        title: AI service
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: WARNING, component: Gemini }
+        annotations:
+          summary: 'Screenshot AI is failing ({{ printf "%.0f" $values.A.Value }}% errors)'
+          value: '{{ printf "%.1f" $values.A.Value }}% of calls failed'
+          threshold: 10% over 10 minutes
+          action: Check GEMINI_API_KEY, GEMINI_MODEL and Google's status page. Screenshots are read by OCR in the meantime.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: '100 * sum(rate(snapplan_ai_calls_total{operation="extract",outcome!="ok"}[10m])) / sum(rate(snapplan_ai_calls_total{operation="extract"}[10m]))' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [10] } }] }
+
+      # Every further call fails until the quota resets, so the first one counts.
+      - uid: ai-quota
+        title: AI quota
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: WARNING, component: Gemini }
+        annotations:
+          summary: The Gemini quota or rate limit was hit
+          value: '{{ printf "%.0f" $values.A.Value }} refused calls in 10 minutes'
+          threshold: any refused call
+          action: Wait for the quota to reset or raise it in Google AI Studio. Screenshots are read by OCR in the meantime.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 900, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: 'sum(increase(snapplan_ai_calls_total{outcome="quota"}[10m]))' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+
+      # Nothing works without the database; two checks rule out a short restart.
+      - uid: database-down
+        title: Database
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: ALERT, component: PostgreSQL, since: "true" }
+        annotations:
+          summary: Cannot connect to PostgreSQL
+          value: '{{ printf "%.0f" $values.A.Value }} failed checks in a row'
+          threshold: 2 failed checks in a row
+          action: Run "docker-compose logs db", then "docker-compose up -d db". The backend reconnects on its own.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: 'max(snapplan_db_consecutive_failures)' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [1] } }] }
+
+      # Reminders are the promise of the app; five minutes late is already late.
+      - uid: reminders-overdue
+        title: Reminder scheduler
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: ALERT, component: Scheduler }
+        annotations:
+          summary: 'Reminder scheduler stalled: {{ printf "%.0f" $values.A.Value }} reminders overdue'
+          value: '{{ printf "%.0f" $values.A.Value }} reminders'
+          threshold: any reminder 5 minutes past its due time
+          action: Run "docker-compose restart backend". Overdue reminders are sent within 15 seconds of the restart.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: 'max(snapplan_reminders_overdue)' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+
+      # The scheduler ticks every 15 seconds, so two minutes is eight missed ticks.
+      - uid: scheduler-heartbeat
+        title: Scheduler heartbeat
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: ALERT, component: Scheduler }
+        annotations:
+          summary: 'Reminder scheduler stalled: no heartbeat for {{ printf "%.0f" $values.A.Value }} s'
+          value: '{{ printf "%.0f" $values.A.Value }} s'
+          threshold: 120 s
+          action: If the database alert is also on, fix that first. Otherwise run "docker-compose restart backend".
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: 'time() - max(snapplan_scheduler_heartbeat_timestamp)' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [120] } }] }
+
+      # Somebody who forgot a password gives up or resets it long before ten tries.
+      - uid: failed-logins
+        title: Failed logins
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: ALERT, component: Login }
+        annotations:
+          summary: 'Possible password attack on user #{{ $labels.user_id }}'
+          value: '{{ printf "%.0f" $values.A.Value }} failed logins'
+          threshold: 10 in 5 minutes for one account
+          action: The account's login is already locked for a few minutes. Check the backend logs and warn the user if it goes on.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: 'max by (user_id) (snapplan_failed_logins_5m)' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [9] } }] }
+
+      # 15% free leaves time to clean up before uploads start to fail.
+      - uid: disk-space
+        title: Disk space
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: WARNING, component: Disk }
+        annotations:
+          summary: 'Screenshot storage is {{ printf "%.0f" $values.A.Value }}% full'
+          value: '{{ printf "%.1f" $values.A.Value }}% used'
+          threshold: 85% used (less than 15% free)
+          action: Run "docker system df", remove unused images, or make the disk larger.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model: { refId: A, instant: true, expr: '100 * (1 - min(snapplan_disk_free_ratio))' }
+          - refId: C
+            datasourceUid: __expr__
+            model: { refId: C, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [85] } }] }

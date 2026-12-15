@@ -1,0 +1,87 @@
+# docker-compose up -d --build
+#   http://localhost:3000   SnapPlan
+#   http://localhost:3001   Grafana
+#   http://localhost:9090   Prometheus
+name: snapplan
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: snapplan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-snapplan-local}
+      POSTGRES_DB: snapplan
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U snapplan -d snapplan
+      interval: 5s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://snapplan:${POSTGRES_PASSWORD:-snapplan-local}@db:5432/snapplan
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      JWT_SECRET: ${JWT_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes: [data:/data]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: python -c "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=3)"
+      interval: 10s
+      start_period: 30s
+      retries: 5
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:3000:80"]
+    depends_on:
+      backend: { condition: service_healthy }
+    restart: unless-stopped
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    ports: ["127.0.0.1:3001:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-snapplan-local}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      # Grafana refuses to start with an empty token, hence the placeholders.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-not-configured}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-0}
+      GF_PATHS_PROVISIONING: /tmp/provisioning
+    # Grafana reads a chat ID from the environment as a number and then refuses it,
+    # so it is written into a copy of the file as text.
+    entrypoint:
+      - sh
+      - -c
+      - cp -r /provisioning /tmp/ && sed -i "s/CHAT_ID/$$TELEGRAM_CHAT_ID/" /tmp/provisioning/alerting/contact.yml && exec /run.sh
+    volumes:
+      - ./monitoring/grafana/provisioning:/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+volumes:
+  db:
+  data:
+  prometheus:
+  grafana:

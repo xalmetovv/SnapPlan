@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the images (includes the production build of the web app)
+        run: docker compose build
+
+      - name: Backend tests against a real PostgreSQL
+        run: docker compose run --rm backend pytest -q
+
+      - name: Start everything and check that it answers
+        run: |
+          docker compose up -d --wait --wait-timeout 180
+          curl --fail --silent --show-error http://localhost:3000/ > /dev/null
+          curl --fail --silent --show-error http://localhost:3000/api/docs > /dev/null
+          curl --fail --silent --show-error --retry 20 --retry-delay 3 --retry-all-errors http://localhost:3001/api/health
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --tail 100

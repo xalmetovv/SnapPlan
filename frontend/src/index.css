@@ -1,0 +1,178 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/onest";
+@import "@fontsource-variable/bricolage-grotesque";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Ink on cool paper, plus one highlighter. Yellow always means
+   "read from your screenshot" or "needs you". */
+:root {
+  --background: #f3f5fa;
+  --foreground: #16202e;
+  --card: #ffffff;
+  --card-foreground: #16202e;
+  --popover: #ffffff;
+  --popover-foreground: #16202e;
+  --primary: #16202e;
+  --primary-foreground: #ffffff;
+  --secondary: #e6eaf2;
+  --secondary-foreground: #16202e;
+  --muted: #eaeef5;
+  --muted-foreground: #56637a;
+  --accent: #e6eaf2;
+  --accent-foreground: #16202e;
+  --destructive: #c4242b;
+  --border: #d9dfea;
+  --input: #c5cedc;
+  --ring: #3559c7;
+  --mark: #ffe14d;
+  --mark-soft: #fff6c7;
+  --mark-ink: #16202e;
+
+  --exam: #c2255c;
+  --deadline: #c2410c;
+  --event: #6d3fd4;
+  --task: #1769b8;
+  --study: #0a7a5f;
+  --other: #56637a;
+}
+
+.dark {
+  --background: #0f151e;
+  --foreground: #e9eef6;
+  --card: #18212d;
+  --card-foreground: #e9eef6;
+  --popover: #1c2634;
+  --popover-foreground: #e9eef6;
+  --primary: #ffe14d;
+  --primary-foreground: #16202e;
+  --secondary: #263243;
+  --secondary-foreground: #e9eef6;
+  --muted: #202b3a;
+  --muted-foreground: #9aa8bd;
+  --accent: #263243;
+  --accent-foreground: #e9eef6;
+  --destructive: #ff7b7f;
+  --border: #2a3648;
+  --input: #3c4a60;
+  --ring: #8fb0ff;
+  --mark: #ffe14d;
+  --mark-soft: #3a361c;
+  --mark-ink: #16202e;
+
+  --exam: #ff86ad;
+  --deadline: #ff9e64;
+  --event: #b79cff;
+  --task: #7cc0ff;
+  --study: #5fd6b4;
+  --other: #a9b6c9;
+}
+
+@theme inline {
+  --font-sans: "Onest Variable", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Onest Variable", system-ui, sans-serif;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-mark: var(--mark);
+  --color-mark-soft: var(--mark-soft);
+  --color-mark-ink: var(--mark-ink);
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled), [role="button"] { cursor: pointer; }
+  h1, h2 { text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+}
+
+/* Category colour, used as text, dot or tint. */
+@utility tint {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+
+/* A value read from a screenshot: a highlighter stroke behind the text. */
+@utility highlighted {
+  background-image: linear-gradient(var(--mark-soft), var(--mark-soft));
+  border-color: color-mix(in srgb, var(--mark) 70%, var(--input));
+}
+
+/* The crop marks of a screenshot tool, around anything that came from one. */
+.snap-frame { position: relative; }
+.snap-frame::before {
+  --len: 18px;
+  --w: 3px;
+  --c: var(--foreground);
+  content: "";
+  position: absolute;
+  inset: -7px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--c) 0 0) 0 0 / var(--len) var(--w),
+    linear-gradient(var(--c) 0 0) 0 0 / var(--w) var(--len),
+    linear-gradient(var(--c) 0 0) 100% 0 / var(--len) var(--w),
+    linear-gradient(var(--c) 0 0) 100% 0 / var(--w) var(--len),
+    linear-gradient(var(--c) 0 0) 0 100% / var(--len) var(--w),
+    linear-gradient(var(--c) 0 0) 0 100% / var(--w) var(--len),
+    linear-gradient(var(--c) 0 0) 100% 100% / var(--len) var(--w),
+    linear-gradient(var(--c) 0 0) 100% 100% / var(--w) var(--len);
+  background-repeat: no-repeat;
+  transition: inset 0.2s ease;
+}
+.snap-frame.is-small::before { --len: 10px; --w: 2px; inset: -4px; }
+a:hover > .snap-frame::before, button:hover > .snap-frame::before { inset: -3px; }
+
+/* A highlighter sweeping down the image while the AI reads it. */
+.reading::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22%;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--mark) 60%, transparent));
+  border-bottom: 3px solid var(--mark);
+  animation: read 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+@keyframes read { from { top: -22%; } to { top: 78%; } }
+
+/* The words on the sign-in page that get picked out. */
+.marker {
+  background: linear-gradient(var(--mark) 0 0) 0 88% / 0 46% no-repeat;
+  animation: marker 0.5s ease-out forwards;
+  animation-delay: var(--delay, 0s);
+}
+@keyframes marker { to { background-size: 100% 46%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  .reading::after { top: 39%; }
+}

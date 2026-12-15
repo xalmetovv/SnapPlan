@@ -1,0 +1,38 @@
+# The bot token and channel come from environment variables and are never in Git.
+apiVersion: 1
+
+contactPoints:
+  - name: telegram
+    receivers:
+      - uid: telegram
+        type: telegram
+        settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
+          chatid: "CHAT_ID" # filled in when the container starts, see docker-compose.yml
+          parse_mode: None
+          message: '{{ template "snapplan" . }}'
+
+templates:
+  - name: snapplan
+    template: |
+      {{ define "snapplan" -}}
+      {{ range .Alerts.Firing -}}
+      [{{ .Labels.severity }}] {{ .Annotations.summary }}{{ if eq .Labels.since "true" }} since {{ (.StartsAt | tz "Asia/Baku").Format "15:04" }}{{ end }}
+      Component: {{ .Labels.component }}
+      Value: {{ .Annotations.value }} (threshold: {{ .Annotations.threshold }})
+      Time: {{ (.StartsAt | tz "Asia/Baku").Format "2 Jan 15:04" }}
+      What to do: {{ .Annotations.action }}
+      {{ end }}
+      {{- range .Alerts.Resolved -}}
+      [RESOLVED] {{ .Labels.alertname }} is back to normal
+      Component: {{ .Labels.component }}
+      Time: {{ (.EndsAt | tz "Asia/Baku").Format "2 Jan 15:04" }}
+      {{ end }}
+      {{- end }}
+
+policies:
+  - receiver: telegram
+    group_by: [alertname, user_id]
+    group_wait: 5s
+    group_interval: 1m
+    repeat_interval: 4h
